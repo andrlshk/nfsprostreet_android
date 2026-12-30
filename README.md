@@ -68,6 +68,15 @@
 
 ---
 
+## Recommended Settings Preset (Max FPS)
+
+For the best FPS while keeping cars sharp and detailed:
+- **World Detail:** Minimum / Low
+- **Car Detail / Effects:** Maximum / High
+- **Smoke:** Off
+
+> **Note:** This is the **first public build (`v1.0`)** with an initial test optimization pass. Performance, compatibility, and visual fixes will continue to be refined based on player feedback and logs.
+
 ## Known Issues (`v1.0`)
 
 - A road mesh chunk may briefly flicker white on some tracks.
@@ -95,7 +104,7 @@ Please attach **`/sdcard/nfsps/nfsps_on.log`** and include:
 
 ---
 
-## 🇷🇺 Русская версия
+## Русская версия
 
 **Нативный статический AOT-порт *Need for Speed: ProStreet* (PC v1.1) на Android `arm64-v8a`.**
 
@@ -129,6 +138,14 @@ Please attach **`/sdcard/nfsps/nfsps_on.log`** and include:
 2. При первом запуске выдайте **Доступ ко всем файлам**.
 3. Распакуйте свой архив с игрой прямо в лаунчере в `/sdcard/nfsps/` **или** скопируйте папку с ПК-версией в `/sdcard/nfsps/`.
 4. *(Опционально)* В разделе **Графика** выберите разрешение и драйвер (`Turnip Mesa 27` на Snapdragon/Adreno).
+
+### Рекомендуемый пресет настроек (максимум FPS)
+Чтобы выжать максимум FPS без потери нормального вида машин:
+- **Мир (World Detail):** минимум
+- **Машины (Car Detail / Effects):** максимум
+- **Дым (Smoke):** выкл
+
+> **Примечание:** это **первый публичный билд (`v1.0`)** с тестовой оптимизацией. Стабильность, производительность и графика будут дальше дорабатываться после сбора достаточного количества фидбека и логов.
 
 ### Известные проблемы (`v1.0`)
 - На некоторых трассах может кратковременно мигать кусок дороги.
