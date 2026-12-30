@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+"""Extract, resolve (via 0x00A8E348), and lift all 59 unique ABKC sound-bank code blocks in NFS ProStreet."""
+import glob
+import hashlib
+import json
+import os
+import re
+import struct
+import sys
+import time
+
+import pefile
+from capstone import CS_ARCH_X86, CS_MODE_32, Cs
+
+PCRECOMP = r"C:\Project\nfsps-android\pcrecomp"
+for sub in ("pe", "disasm", "lift"):
+    sys.path.insert(0, os.path.join(PCRECOMP, "tools", sub))
+
+import drive32
+
+GAME_ROOT = r"C:\Games\NFS ProStreet"
+ABK_BASE = 0x10000000
+NFS_BASE = 0x00400000
+CALL_TABLE = 0x00A8E348
+TEXT_RVA = 0x1000
+
+WORK_DIR = r"C:\Project\nfsps-android\work\abk"
+OUT_DIR = r"C:\Project\nfsps-android\gen_abk"
+
+
+def load_banks():
+    out = {}
+    for p in sorted(glob.glob(os.path.join(GAME_ROOT, "SOUND", "**", "*.abk"), recursive=True)):
+        d = open(p, "rb").read()
+        if d[:4] != b"ABKC":
+            raise SystemExit(f"Not ABKC: {p}")
+        cs, ce = struct.unpack_from("<II", d, 0x84)
+        rt = struct.unpack_from("<I", d, 0x30)[0]
+        n = struct.unpack_from("<I", d, rt)[0]
+        rel = [r - cs for r in struct.unpack_from(f"<{n}I", d, rt + 4)]
+        if not (0 < cs < ce <= len(d)) or any(not 0 < r <= ce - cs - 4 or d[cs + r - 1] != 0xE8 for r in rel):
+            raise SystemExit(f"Bad ABKC header/relocs: {p}")
+        code = d[cs:ce]
+        key = hashlib.sha1(code + struct.pack(f"<{n}H", *rel)).hexdigest()
+        out.setdefault(key, {"code": code, "rel": rel, "files": []})["files"].append(
+            os.path.relpath(p, GAME_ROOT).replace("\\", "/")
+        )
+    return list(out.values())
+
+
+def routine_starts(code, va):
+    md = Cs(CS_ARCH_X86, CS_MODE_32)
+    starts, after_ret = [va], False
+    off = 0
+    while off < len(code):
+        if code[off] in (0x00, 0x90, 0xCC) and (after_ret or off == 0):
+            off += 1
+            continue
+        ins = next(md.disasm(code[off:], va + off, 1), None)
+        if ins is None:
+            break
+        if after_ret:
+            starts.append(va + off)
+            after_ret = False
+        if ins.mnemonic == "ret":
+            after_ret = True
+        off += ins.size
+    return sorted(set(starts))
+
+
+def write_pe(path, image_size, text):
+    hdr = bytearray(TEXT_RVA)
+    struct.pack_into("<2s58xI", hdr, 0, b"MZ", 0x40)
+    struct.pack_into("<4sHHIIIHH", hdr, 0x40, b"PE\0\0", 0x14C, 1, 0, 0, 0, 0xE0, 0x2102)
+    opt = 0x58
+    struct.pack_into(
+        "<HBBIIIIIIIIIHHHHHHIIIIHHIIIIII",
+        hdr, opt,
+        0x10B, 1, 0, len(text), 0, 0, 0, TEXT_RVA, 0, ABK_BASE, 0x1000, 0x1000,
+        4, 0, 0, 0, 4, 0, 0, image_size, TEXT_RVA, 0, 2, 0,
+        0x100000, 0x1000, 0x100000, 0x1000, 0, 16,
+    )
+    struct.pack_into(
+        "<8sIIIIIIHHI", hdr, opt + 0xE0,
+        b".text", len(text), TEXT_RVA, len(text), TEXT_RVA, 0, 0, 0, 0, 0x60000020,
+    )
+    open(path, "wb").write(bytes(hdr) + text)
+
+
+def main():
+    t0 = time.time()
+    os.makedirs(WORK_DIR, exist_ok=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
+
+    pe = pefile.PE(os.path.join(GAME_ROOT, "nfs.exe"), fast_load=True)
+    img = pe.get_memory_mapped_image()
+    table = lambda n: struct.unpack_from("<I", img, CALL_TABLE - NFS_BASE + 4 * n)[0]
+
+    # Verify all 40 AEMS table entries point into nfs.exe .text
+    aems_targets = [table(i) for i in range(40)]
+    bad = [(i, hex(v)) for i, v in enumerate(aems_targets) if not (0x00401000 <= v < 0x00967000)]
+    if bad:
+        raise SystemExit(f"Invalid AEMS table entries: {bad}")
+    print(f"[*] Verified all 40 AEMS CALL_TABLE entries @ 0x{CALL_TABLE:08X} -> nfs.exe .text", flush=True)
+
+    blocks = load_banks()
+    text, seeds, rows = bytearray(), [], []
+    for b in blocks:
+        va = ABK_BASE + TEXT_RVA + len(text)
+        code = bytearray(b["code"])
+        for r in b["rel"]:
+            n = struct.unpack_from("<I", code, r)[0]
+            tgt = table(n)
+            struct.pack_into("<i", code, r, tgt - (va + r + 4))
+        for s in routine_starts(b["code"], va):
+            seeds.append(s)
+        rows.append((va, b))
+        text += code + b"\xCC" * (-len(code) % 0x1000)
+
+    dll = os.path.join(WORK_DIR, "abk-analysis.dll")
+    cat = os.path.join(WORK_DIR, "catalog.json")
+    blocks_c = os.path.join(OUT_DIR, "abk_blocks.c")
+    write_pe(dll, TEXT_RVA + len(text), bytes(text))
+
+    seeds = sorted(set(seeds))
+    json.dump(
+        {
+            "exe": dll,
+            "image_base": ABK_BASE,
+            "code_start": ABK_BASE + TEXT_RVA,
+            "code_end": ABK_BASE + TEXT_RVA + len(text),
+            "count": len(seeds),
+            "functions": [{"address": s, "entry_kind": "start"} for s in seeds],
+        },
+        open(cat, "w"),
+    )
+    print(f"[*] Built {dll}: {len(blocks)} blocks, {len(text):,} B, {len(seeds)} routine seeds", flush=True)
+
+    # Emit abk_blocks.c matching nfsmwpc-recompiled's nfs_abk.h
+    with open(blocks_c, "w", newline="\n") as f:
+        f.write("/* AUTO-GENERATED by lift_abk.py from local NFS ProStreet SOUND/*.abk. */\n")
+        f.write('#include "nfs_abk.h"\n\n')
+        for i, (va, b) in enumerate(rows):
+            f.write(f"/* {', '.join(b['files'][:3])}{' ...' if len(b['files']) > 3 else ''} */\n")
+            f.write(f"static const uint8_t abk_code_{i}[{len(b['code'])}] = {{")
+            f.write(",".join(f"0x{x:02X}" for x in b["code"]) + "};\n")
+            f.write(f"static const uint16_t abk_rel_{i}[{max(1, len(b['rel']))}] = {{")
+            f.write(",".join(str(r) for r in b["rel"]) or "0")
+            f.write("};\n")
+        f.write("\nconst nfs_abk_block_t nfs_abk_blocks[] = {\n")
+        for i, (va, b) in enumerate(rows):
+            f.write(f"    {{ 0x{va:08X}u, abk_code_{i}, {len(b['code'])}u, abk_rel_{i}, {len(b['rel'])}u }},\n")
+        f.write("};\n")
+        f.write(f"const unsigned nfs_abk_block_count = {len(rows)};\n")
+
+    # Lift with drive32 (save abk_blocks.c since lift_image wipes outdir!)
+    saved = open(blocks_c, "r").read()
+    stats, entries = drive32.lift_image(dll, cat, OUT_DIR, seeds=seeds, split=400, precise_carry=True)
+    open(blocks_c, "w", newline="\n").write(saved)
+
+    txt = open(os.path.join(OUT_DIR, "recomp_part.c")).read()
+    syms = sorted(set(re.findall(r"\b(sub_[0-9A-F]{8})\b", txt)))
+    with open(os.path.join(OUT_DIR, "recomp_funcs.h"), "w", newline="\n") as fh:
+        fh.write("#pragma once\n#include <stdint.h>\n\n")
+        for s in syms:
+            fh.write(f"void {s}(void);\n")
+    print(f"[*] ABK lifted: {stats} | entries={len(entries)} | {time.time()-t0:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,96 @@
+#version 450
+// PS_fae4e5b8ccc8  profile=ps_2_0  mode=fp32  bindless=0
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[7]; };
+layout(push_constant) uniform DrawPC { uvec4 alpha_cfg; } pc;
+layout(set = 0, binding = 2) uniform sampler2D u_s0;
+layout(set = 0, binding = 3) uniform samplerCube u_s1;
+layout(set = 0, binding = 4) uniform sampler2D u_s2;
+
+layout(location = 0) in vec4 _in_l0;
+layout(location = 3) in vec4 _in_l3;
+layout(location = 4) in vec4 _in_l4;
+layout(location = 5) in vec4 _in_l5;
+layout(location = 6) in vec4 _in_l6;
+layout(location = 0) out vec4 _out_c0;
+
+const vec4 _def_c7 = vec4(0.00425531901, 1.0, 3.5, 5.69999981);
+const vec4 _def_c8 = vec4(-2.70000005, 2.70000005, 0.5, -0.400000006);
+const vec4 _def_c9 = vec4(2.47000003, 0.0, 2.0, 0.0);
+
+float ps_rcp(float x) {
+#if PS_VK_SAFE_MATH
+    return (x == 0.0) ? 0.0 : (1.0 / x);
+#else
+    return 1.0 / x;
+#endif
+}
+float ps_rsq(float x) {
+    float ax = abs(x);
+#if PS_VK_SAFE_MATH
+    return (ax == 0.0) ? 0.0 : inversesqrt(ax);
+#else
+    return inversesqrt(ax);
+#endif
+}
+float ps_pow(float b, float e) {
+    float ab = abs(b);
+#if PS_VK_SAFE_MATH
+    if (ab == 0.0) return (e == 0.0) ? 1.0 : 0.0;
+#endif
+    return pow(ab, e);
+}
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 r3 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0.xyz = ((-(_in_l6.xyz)) + ps_c[5].xyz);
+    r0.w = dot(r0.xyz, r0.xyz);
+    r0.w = ps_rsq(r0.w);
+    r1.w = ps_rcp(r0.w);
+    r0.xyz = (r0.xyz * r0.www);
+    r0.w = clamp((r1.w * (-(_def_c7.x)) + _def_c7.y), float(0.0), float(1.0));
+    r0.w = (r0.w * r0.w);
+    r0.w = (r0.w * _def_c7.z);
+    r1.x = clamp(dot(r0.xyz, (-(ps_c[3].xyz))), float(0.0), float(1.0));
+    r2.w = ps_pow(r1.x, _def_c7.w);
+    r1.x = (r0.w * r2.w);
+    r0.w = (r2.w * r0.w + _def_c8.x);
+    r0.w = ((r0.w >= float(0.0)) ? (_def_c8.y) : (r1.x));
+    r1.xyz = (_in_l5.yyy * ps_c[1].xyz);
+    r1.xyz = (ps_c[0].xyz * _in_l5.xxx + r1.xyz);
+    r1.xyz = (ps_c[2].xyz * _in_l5.zzz + r1.xyz);
+    r1.x = dot(r0.xyz, r1.xyz);
+    r1.x = clamp(abs(r1.x), float(0.0), float(1.0));
+    r0.w = (r0.w * r1.x);
+    r1.x = dot(r0.xyz, ps_c[4].xyz);
+    r0.x = dot(r0.xyz, (-(ps_c[6].xyz)));
+    r0.y = abs(r1.x);
+    r0.z = (r1.x + _def_c7.y);
+    r0.y = ((-(r0.y)) + _def_c7.y);
+    r1.x = (r0.y * r0.y);
+    r0.y = clamp((r0.y * r1.x + _def_c8.w), float(0.0), float(1.0));
+    r0.y = (r0.y * _def_c9.x);
+    r0.y = (r0.w * r0.y);
+    r1.y = (r0.z * _def_c8.z);
+    r0.x = (r0.x + _def_c7.y);
+    r1.x = (r0.x * _def_c8.z);
+    r1 = texture(u_s2, r1.xy);
+    r2 = texture(u_s0, _in_l3.xy);
+    r3 = texture(u_s1, _in_l4.xyz);
+    r0.xyz = (r0.yyy * r1.xyz);
+    r1.xyz = max(r0.xyz, _def_c9.yyy);
+    r0.xyz = min(r1.xyz, _def_c9.zzz);
+    r0.xyz = (r0.xyz + _in_l0.xyz);
+    r2.xyz = (r2.xyz * r0.xyz);
+    r0.x = clamp(r2.w, float(0.0), float(1.0));
+    r1 = mix(r2.xyzw, r3.xyzw, r0.xxxx);
+    oC0 = r1.xyzw;
+    _out_c0 = oC0;
+}

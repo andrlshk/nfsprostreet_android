@@ -1,0 +1,71 @@
+#version 450
+// PS_38acfbab5511  profile=ps_3_0  mode=fp32  bindless=1
+#extension GL_EXT_nonuniform_qualifier : require
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[6]; };
+layout(push_constant) uniform DrawPC { uvec4 tex_idx[4]; uvec4 samp_idx[2]; uvec4 alpha_cfg; } pc;
+layout(set = 1, binding = 0) uniform texture2D g_tex2d[];
+layout(set = 1, binding = 3) uniform sampler g_samp[];
+
+layout(location = 0) in vec4 _in_l0;
+layout(location = 3) in vec4 _in_l3;
+layout(location = 4) in vec4 _in_l4;
+layout(location = 0) out vec4 _out_c0;
+
+const vec4 _def_c6 = vec4(1.0, 0.0, 0.100000001, 0.5);
+const vec4 _def_c7 = vec4(0.200000003, 0.833333313, 1.0, 2.5);
+const vec4 _def_c8 = vec4(0.300000012, 0.699999988, 0.0, 0.0);
+
+float ps_rcp(float x) {
+#if PS_VK_SAFE_MATH
+    return (x == 0.0) ? 0.0 : (1.0 / x);
+#else
+    return 1.0 / x;
+#endif
+}
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0.xyz = (_def_c6.xxy * _in_l3.xyx);
+    r0.w = ps_c[4].x;
+    r0 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r0.xy, r0.w);
+    oC0.w = (r0.w * _in_l0.x);
+    r0.w = clamp(_in_l3.z, float(0.0), float(1.0));
+    r1.x = max(_def_c6.z, r0.w);
+    r0.w = ((-(r1.x)) + _def_c6.x);
+    r1.x = ps_rcp(_in_l4.w);
+    r1.y = (_in_l4.z * r1.x + (-(ps_c[5].x)));
+    r0.w = (ps_c[5].y * (-(r0.w)) + r1.y);
+    r1.yz = (_def_c6.ww * _in_l4.xy);
+    r1.xy = (r1.yz * r1.xx + _def_c6.ww);
+    r1.z = ((-(r1.y)) + _def_c6.x);
+    r1 = texture(sampler2D(g_tex2d[pc.tex_idx[0].y], g_samp[pc.samp_idx[0].y]), r1.xz);
+    r0.w = ((-(r0.w)) + r1.x);
+    r0.w = ((r0.w >= float(0.0)) ? (_def_c6.x) : (_def_c6.y));
+    r0.w = (r0.w + _in_l3.w);
+    r1.x = (_def_c7.x + _in_l3.z);
+    r1.y = (r1.x * _def_c7.y);
+    r1.x = clamp((r1.x * _def_c7.y + _def_c7.z), float(0.0), float(1.0));
+    r2.x = max(r1.y, _def_c6.y);
+    r0.w = (r0.w * r2.x);
+    r1.x = (r1.x * _def_c8.x + _def_c8.y);
+    r1.xyz = (r1.xxx * ps_c[3].xyz);
+    r1.xyz = (r1.xyz * _def_c7.www);
+    r1.xyz = (ps_c[2].xyz * r0.www + r1.xyz);
+    r0.xyz = (r0.xyz * r1.xyz);
+    r0.w = (_def_c6.x + (-(_in_l0.y)));
+    r1.xyz = (r0.www * ps_c[1].xyz);
+    r0.xyz = (r0.xyz * _in_l0.yyy + r1.xyz);
+    r1.xyz = (r0.xyz + ps_c[0].xxx);
+    r2.x = ps_rcp(r1.x);
+    r2.y = ps_rcp(r1.y);
+    r2.z = ps_rcp(r1.z);
+    oC0.xyz = (r0.xyz * r2.xyz);
+    _out_c0 = oC0;
+}

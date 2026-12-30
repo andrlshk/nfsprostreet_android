@@ -1,0 +1,48 @@
+#version 450
+// PS_224059513d5d  profile=ps_3_0  mode=fp32  bindless=0
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[3]; };
+layout(push_constant) uniform DrawPC { uvec4 alpha_cfg; } pc;
+layout(set = 0, binding = 2) uniform sampler2D u_s0;
+
+layout(location = 3) in vec4 _in_l3;
+layout(location = 4) in vec4 _in_l4;
+layout(location = 5) in vec4 _in_l5;
+layout(location = 0) out vec4 _out_c0;
+
+const vec4 _def_c3 = vec4(1.0, 0.0, 0.600000024, 0.300000012);
+
+float ps_rcp(float x) {
+#if PS_VK_SAFE_MATH
+    return (x == 0.0) ? 0.0 : (1.0 / x);
+#else
+    return 1.0 / x;
+#endif
+}
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0.x = (_in_l3.z * _def_c3.z + _def_c3.w);
+    r1.xyz = _in_l4.xyz;
+    r0.xyz = (r0.xxx * _in_l5.xyz + r1.xyz);
+    r1.xyz = (_def_c3.xxy * _in_l3.xyx);
+    r1.w = ps_c[1].x;
+    r1 = texture(u_s0, r1.xy, r1.w);
+    r0.xyz = (r0.xyz * r1.xyz);
+    oC0.w = r1.w;
+    r0.w = (_def_c3.x + (-(_in_l4.w)));
+    r1.xyz = (r0.www * ps_c[2].xyz);
+    r0.xyz = (r0.xyz * _in_l4.www + r1.xyz);
+    r1.xyz = (r0.xyz + ps_c[0].xxx);
+    r2.x = ps_rcp(r1.x);
+    r2.y = ps_rcp(r1.y);
+    r2.z = ps_rcp(r1.z);
+    oC0.xyz = (r0.xyz * r2.xyz);
+    _out_c0 = oC0;
+}

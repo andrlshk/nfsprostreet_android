@@ -1,0 +1,39 @@
+#version 450
+// PS_7e931f92ed9b  profile=ps_2_0  mode=fp32  bindless=0
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[1]; };
+layout(push_constant) uniform DrawPC { uvec4 alpha_cfg; } pc;
+layout(set = 0, binding = 2) uniform sampler2D u_s0;
+layout(set = 0, binding = 3) uniform sampler2D u_s1;
+layout(set = 0, binding = 4) uniform sampler2D u_s2;
+
+layout(location = 3) in vec4 _in_l3;
+layout(location = 0) out vec4 _out_c0;
+
+const vec4 _def_c0 = vec4(-0.0627449974, -0.50195998, -0.50195998, 1.0);
+const vec4 _def_c1 = vec4(1.1641444, -0.0017889, 1.59578621, 0.0);
+const vec4 _def_c2 = vec4(1.1641444, -0.391442806, -0.813482106, 0.0);
+const vec4 _def_c3 = vec4(1.1641444, 2.0178256, -0.00124580006, 0.0);
+
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0 = texture(u_s0, _in_l3.xy);
+    r1 = texture(u_s1, _in_l3.xy);
+    r2 = texture(u_s2, _in_l3.xy);
+    r0.y = r1.x;
+    r0.z = r2.x;
+    r0.xyz = (r0.xyz + _def_c0.xyz);
+    r1.x = dot(r0.xyz, _def_c1.xyz);
+    r1.y = dot(r0.xyz, _def_c2.xyz);
+    r1.z = dot(r0.xyz, _def_c3.xyz);
+    r1.w = _def_c0.w;
+    oC0 = r1.xyzw;
+    _out_c0 = oC0;
+}

@@ -1,0 +1,142 @@
+#version 450
+// PS_f168823e1cd3  profile=ps_3_0  mode=fp32  bindless=1
+#extension GL_EXT_nonuniform_qualifier : require
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[12]; };
+layout(push_constant) uniform DrawPC { uvec4 tex_idx[4]; uvec4 samp_idx[2]; uvec4 alpha_cfg; } pc;
+layout(set = 1, binding = 0) uniform texture2D g_tex2d[];
+layout(set = 1, binding = 3) uniform sampler g_samp[];
+
+layout(location = 0) in vec4 _in_l0;
+layout(location = 3) in vec4 _in_l3;
+layout(location = 4) in vec4 _in_l4;
+layout(location = 6) in vec4 _in_l6;
+layout(location = 0) out vec4 _out_c0;
+
+const vec4 _def_c12 = vec4(1.0, 0.0, 0.100000001, 0.5);
+const vec4 _def_c13 = vec4(0.111111112, 10.0, 0.200000003, 0.833333313);
+const vec4 _def_c14 = vec4(0.833333313, 1.0, 0.300000012, 0.699999988);
+const vec4 _def_c15 = vec4(1.5, 1.70000005, 0.0, 0.0);
+const vec4 _def_c16 = vec4(-1.0, 0.0, 1.0, 0.5);
+
+float ps_rcp(float x) {
+#if PS_VK_SAFE_MATH
+    return (x == 0.0) ? 0.0 : (1.0 / x);
+#else
+    return 1.0 / x;
+#endif
+}
+float ps_rsq(float x) {
+    float ax = abs(x);
+#if PS_VK_SAFE_MATH
+    return (ax == 0.0) ? 0.0 : inversesqrt(ax);
+#else
+    return inversesqrt(ax);
+#endif
+}
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 r3 = vec4(0.0);
+    vec4 r4 = vec4(0.0);
+    vec4 r5 = vec4(0.0);
+    vec4 r6 = vec4(0.0);
+    vec4 r7 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0.xyz = (_def_c12.xxy * _in_l3.xyx);
+    r0.w = ps_c[6].x;
+    r0 = texture(sampler2D(g_tex2d[pc.tex_idx[0].y], g_samp[pc.samp_idx[0].y]), r0.xy, r0.w);
+    oC0.w = (r0.w * _in_l0.y);
+    r1.xyz = (ps_c[1].xyz * _in_l4.yyy);
+    r1.xyz = (ps_c[0].xyz * _in_l4.xxx + r1.xyz);
+    r1.xyz = (ps_c[2].xyz * _in_l4.zzz + r1.xyz);
+    vec3 _nrm_s_7 = r1.xyz;
+    vec4 _nrm_v_7 = r1.xyzw * ps_rsq(dot(_nrm_s_7, _nrm_s_7));
+    r2.xyz = _nrm_v_7.xyz;
+    r0.w = dot(r2.xyz, ps_c[3].xyz);
+    r1.x = clamp(r0.w, float(0.0), float(1.0));
+    r0.w = (r0.w + _def_c13.z);
+    r2.x = max(_def_c12.z, r1.x);
+    r1.x = ((-(r2.x)) + _def_c12.x);
+    r1.y = (r2.x + (-(_def_c12.z)));
+    r1.z = ps_rcp(_in_l6.w);
+    r1.w = (_in_l6.z * r1.z + (-(ps_c[10].x)));
+    r2.xy = (r1.zz * _in_l6.xy);
+    r1.x = (ps_c[10].y * (-(r1.x)) + r1.w);
+    r3 = _def_c16.xyzw;
+    r4 = (ps_c[9].wwww * r3.xyzy + r3.yzyz);
+    r5.xy = (r2.xy * _def_c12.ww + _def_c12.ww);
+    r5.w = (-(r5.y));
+    r1.zw = (r4.xy + r5.xw);
+    r2.zw = (r4.zw + r5.xw);
+    r4 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r1.zw);
+    r6 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r2.zw);
+    r4.y = r6.x;
+    r3 = (ps_c[9].wwww * r3.yzyx + r3.wywy);
+    r6.x = (r2.x * _def_c12.w);
+    r6.y = (r2.y * (-(_def_c12.w)) + _def_c12.w);
+    r1.zw = (r3.xy + r6.xy);
+    r2.zw = (r3.zw + r6.xy);
+    r3.xy = (r6.xy + _def_c12.wy);
+    r7 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r1.zw);
+    r4.z = r7.x;
+    r7 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r2.zw);
+    r4.w = r7.x;
+    r4 = ((-(r1.xxxx)) + r4.xyzw);
+    r4 = mix(_def_c12.yyyy, _def_c12.xxxx, vec4(greaterThanEqual(r4.xyzw, vec4(0.0))));
+    r1.z = dot(r4.xyzw, r4.xyzw);
+    r5.z = ((-(r5.y)) + _def_c12.x);
+    r4 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r5.xz);
+    r1.w = ((-(r1.x)) + r4.x);
+    r1.w = ((r1.w >= float(0.0)) ? (_def_c12.x) : (_def_c12.y));
+    r1.z = (r1.z + r1.w);
+    r6.z = (r2.x * _def_c12.w + _def_c12.w);
+    r2.xy = (r2.xy * r2.xy);
+    r2.zw = (r6.zy + ps_c[4].xx);
+    r4 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r2.zw);
+    r2.zw = (r3.xy + (-(ps_c[4].xx)));
+    r3 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r3.xy);
+    r4.yz = r3.xx;
+    r3 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), r2.zw);
+    r4.w = r3.x;
+    r3 = ((-(r1.xxxx)) + r4.xyzw);
+    r3 = mix(_def_c12.yyyy, _def_c12.xxxx, vec4(greaterThanEqual(r3.xyzw, vec4(0.0))));
+    r1.x = dot(r3.xyzw, r3.xyzw);
+    r1.x = (r1.z + r1.x);
+    r1.zw = clamp((r2.xy * (-(r2.xy)) + _def_c12.xx), vec2(0.0), vec2(1.0));
+    r1.z = (r1.z * (-(r1.w)) + _def_c12.x);
+    r1.x = (r1.x * _def_c13.x + r1.z);
+    r1.y = clamp((r1.y * _def_c13.y), float(0.0), float(1.0));
+    r1.x = clamp((r1.x * r1.y), float(0.0), float(1.0));
+    r1.y = (r0.w * _def_c13.w);
+    r0.w = clamp((r0.w * _def_c14.x + _def_c14.y), float(0.0), float(1.0));
+    r2.x = max(r1.y, _def_c12.y);
+    r1.x = (r1.x * r2.x);
+    r0.w = (r0.w * _def_c14.z + _def_c14.w);
+    r1.yzw = (r0.www * ps_c[8].xyz);
+    r2.xyz = (ps_c[7].xyz * r1.xxx + r1.yzw);
+    r1.xyz = (r1.yzw * _def_c15.xxx + r2.xyz);
+    r1.xyz = (r0.xyz * r1.xyz);
+    r2.xyz = (_def_c12.xxy * _in_l3.zwx);
+    r2.w = ps_c[6].x;
+    r2 = texture(sampler2D(g_tex2d[pc.tex_idx[0].z], g_samp[pc.samp_idx[0].z]), r2.xy, r2.w);
+    r0.xyz = (r0.xyz * r2.xyz);
+    r0.xyz = (r0.xyz * _def_c15.yyy);
+    r0.xyz = (r2.www * r1.xyz + r0.xyz);
+    r0.w = (r2.w * _in_l0.z + (-(r2.w)));
+    r0.w = (r0.w + _def_c12.x);
+    r1.x = ((-(r0.w)) + _def_c12.x);
+    r1.xyz = (r1.xxx * ps_c[11].xyz);
+    r0.xyz = (r0.xyz * r0.www + r1.xyz);
+    r1.xyz = (r0.xyz + ps_c[5].xxx);
+    r2.x = ps_rcp(r1.x);
+    r2.y = ps_rcp(r1.y);
+    r2.z = ps_rcp(r1.z);
+    oC0.xyz = (r0.xyz * r2.xyz);
+    _out_c0 = oC0;
+}

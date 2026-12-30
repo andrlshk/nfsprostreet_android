@@ -1,0 +1,75 @@
+#version 450
+// PS_ecfebee832a2  profile=ps_2_0  mode=fp32  bindless=0
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[13]; };
+layout(push_constant) uniform DrawPC { uvec4 alpha_cfg; } pc;
+layout(set = 0, binding = 2) uniform sampler2D u_s0;
+
+layout(location = 3) in vec4 _in_l3;
+layout(location = 0) out vec4 _out_c0;
+
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 r3 = vec4(0.0);
+    vec4 r4 = vec4(0.0);
+    vec4 r5 = vec4(0.0);
+    vec4 r6 = vec4(0.0);
+    vec4 r7 = vec4(0.0);
+    vec4 r8 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0.xy = (_in_l3.xy + ps_c[1].xy);
+    r1.xy = (_in_l3.xy + ps_c[0].xy);
+    r2.xy = (_in_l3.xy + ps_c[2].xy);
+    r3.xy = (_in_l3.xy + ps_c[3].xy);
+    r4.xy = (_in_l3.xy + ps_c[4].xy);
+    r5.xy = (_in_l3.xy + ps_c[5].xy);
+    r6.xy = (_in_l3.xy + ps_c[6].xy);
+    r7.xy = (_in_l3.xy + ps_c[7].xy);
+    r8.xy = (_in_l3.xy + ps_c[8].xy);
+    r0 = texture(u_s0, r0.xy);
+    r1 = texture(u_s0, r1.xy);
+    r2 = texture(u_s0, r2.xy);
+    r3 = texture(u_s0, r3.xy);
+    r4 = texture(u_s0, r4.xy);
+    r5 = texture(u_s0, r5.xy);
+    r6 = texture(u_s0, r6.xy);
+    r7 = texture(u_s0, r7.xy);
+    r8 = texture(u_s0, r8.xy);
+    r0 = (r0.xyzw * ps_c[1].wwww);
+    r0 = (ps_c[0].wwww * r1.xyzw + r0.xyzw);
+    r0 = (ps_c[2].wwww * r2.xyzw + r0.xyzw);
+    r0 = (ps_c[3].wwww * r3.xyzw + r0.xyzw);
+    r0 = (ps_c[4].wwww * r4.xyzw + r0.xyzw);
+    r0 = (ps_c[5].wwww * r5.xyzw + r0.xyzw);
+    r0 = (ps_c[6].wwww * r6.xyzw + r0.xyzw);
+    r0 = (ps_c[7].wwww * r7.xyzw + r0.xyzw);
+    r0 = (ps_c[8].wwww * r8.xyzw + r0.xyzw);
+    r1.xy = (_in_l3.xy + ps_c[9].xy);
+    r2.xy = (_in_l3.xy + ps_c[10].xy);
+    r3.xy = (_in_l3.xy + ps_c[11].xy);
+    r4.xy = (_in_l3.xy + ps_c[12].xy);
+    r1 = texture(u_s0, r1.xy);
+    r2 = texture(u_s0, r2.xy);
+    r3 = texture(u_s0, r3.xy);
+    r4 = texture(u_s0, r4.xy);
+    r0 = (ps_c[9].wwww * r1.xyzw + r0.xyzw);
+    r0 = (ps_c[10].wwww * r2.xyzw + r0.xyzw);
+    r0 = (ps_c[11].wwww * r3.xyzw + r0.xyzw);
+    r0 = (ps_c[12].wwww * r4.xyzw + r0.xyzw);
+    oC0 = r0.xyzw;
+    uint _at = pc.alpha_cfg.x;
+    if ((_at & 1u) != 0u) {
+        uint _af = (_at >> 1u) & 15u;
+        float _ar = float((_at >> 8u) & 255u) / 255.0;
+        float _av = oC0.a;
+        bool _ok = (_af == 8u) || (_af == 2u && _av < _ar) || (_af == 3u && _av == _ar) || (_af == 4u && _av <= _ar) || (_af == 5u && _av > _ar) || (_af == 6u && _av != _ar) || (_af == 7u && _av >= _ar);
+        if (!_ok) discard;
+    }
+    _out_c0 = oC0;
+}

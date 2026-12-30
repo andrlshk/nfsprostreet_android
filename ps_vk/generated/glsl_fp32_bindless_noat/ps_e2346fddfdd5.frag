@@ -1,0 +1,52 @@
+#version 450
+// PS_e2346fddfdd5  profile=ps_2_0  mode=fp32  bindless=1
+#extension GL_EXT_nonuniform_qualifier : require
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[8]; };
+layout(push_constant) uniform DrawPC { uvec4 tex_idx[4]; uvec4 samp_idx[2]; uvec4 alpha_cfg; } pc;
+layout(set = 1, binding = 0) uniform texture2D g_tex2d[];
+layout(set = 1, binding = 3) uniform sampler g_samp[];
+
+layout(location = 3) in vec4 _in_l3;
+layout(location = 4) in vec4 _in_l4;
+layout(location = 5) in vec4 _in_l5;
+layout(location = 6) in vec4 _in_l6;
+layout(location = 7) in vec4 _in_l7;
+layout(location = 8) in vec4 _in_l8;
+layout(location = 9) in vec4 _in_l9;
+layout(location = 10) in vec4 _in_l10;
+layout(location = 0) out vec4 _out_c0;
+
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 r3 = vec4(0.0);
+    vec4 r4 = vec4(0.0);
+    vec4 r5 = vec4(0.0);
+    vec4 r6 = vec4(0.0);
+    vec4 r7 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l4.xy);
+    r1 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l3.xy);
+    r2 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l5.xy);
+    r3 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l6.xy);
+    r4 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l7.xy);
+    r5 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l8.xy);
+    r6 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l9.xy);
+    r7 = texture(sampler2D(g_tex2d[pc.tex_idx[0].x], g_samp[pc.samp_idx[0].x]), _in_l10.xy);
+    r0 = (r0.xyzw * ps_c[1].xxxx);
+    r0 = (r1.xyzw * ps_c[0].xxxx + r0.xyzw);
+    r0 = (r2.xyzw * ps_c[2].xxxx + r0.xyzw);
+    r0 = (r3.xyzw * ps_c[3].xxxx + r0.xyzw);
+    r0 = (r4.xyzw * ps_c[4].xxxx + r0.xyzw);
+    r0 = (r5.xyzw * ps_c[5].xxxx + r0.xyzw);
+    r0 = (r6.xyzw * ps_c[6].xxxx + r0.xyzw);
+    r0 = (r7.xyzw * ps_c[7].xxxx + r0.xyzw);
+    oC0 = r0.xyzw;
+    _out_c0 = oC0;
+}

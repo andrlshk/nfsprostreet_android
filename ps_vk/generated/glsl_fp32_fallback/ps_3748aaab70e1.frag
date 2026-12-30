@@ -1,0 +1,54 @@
+#version 450
+// PS_3748aaab70e1  profile=ps_2_0  mode=fp32  bindless=0
+#ifndef PS_VK_SAFE_MATH
+#define PS_VK_SAFE_MATH 1
+#endif
+
+layout(set = 0, binding = 1, std140) uniform PsConsts { vec4 ps_c[4]; };
+layout(push_constant) uniform DrawPC { uvec4 alpha_cfg; } pc;
+layout(set = 0, binding = 2) uniform sampler2D u_s0;
+
+layout(location = 3) in vec4 _in_l3;
+layout(location = 0) out vec4 _out_c0;
+
+const vec4 _def_c4 = vec4(0.0, 1.0, 0.0, 0.0);
+
+float ps_rcp(float x) {
+#if PS_VK_SAFE_MATH
+    return (x == 0.0) ? 0.0 : (1.0 / x);
+#else
+    return 1.0 / x;
+#endif
+}
+
+void main() {
+    vec4 r0 = vec4(0.0);
+    vec4 r1 = vec4(0.0);
+    vec4 r2 = vec4(0.0);
+    vec4 r3 = vec4(0.0);
+    vec4 oC0 = vec4(0.0);
+    r0.xy = _in_l3.xy;
+    r0.z = _def_c4.x;
+    r0.w = ps_c[3].x;
+    r0 = texture(u_s0, r0.xy, r0.w);
+    r0.xyz = (r0.xyz * ps_c[0].yyy);
+    r1.w = (r0.w * _in_l3.z);
+    r0.w = ((-(_in_l3.w)) + _def_c4.y);
+    r2.xyz = (r0.www * ps_c[2].xyz);
+    r0.xyz = (r0.xyz * _in_l3.www + r2.xyz);
+    r2.xyz = (r0.xyz + ps_c[1].xxx);
+    r3.x = ps_rcp(r2.x);
+    r3.y = ps_rcp(r2.y);
+    r3.z = ps_rcp(r2.z);
+    r1.xyz = (r0.xyz * r3.xyz);
+    oC0 = r1.xyzw;
+    uint _at = pc.alpha_cfg.x;
+    if ((_at & 1u) != 0u) {
+        uint _af = (_at >> 1u) & 15u;
+        float _ar = float((_at >> 8u) & 255u) / 255.0;
+        float _av = oC0.a;
+        bool _ok = (_af == 8u) || (_af == 2u && _av < _ar) || (_af == 3u && _av == _ar) || (_af == 4u && _av <= _ar) || (_af == 5u && _av > _ar) || (_af == 6u && _av != _ar) || (_af == 7u && _av >= _ar);
+        if (!_ok) discard;
+    }
+    _out_c0 = oC0;
+}

@@ -1,0 +1,38 @@
+# Lifted / generated code from copyrighted binaries (nfs.exe, d3dx9_34.dll, server.dll)
+gen/
+gen_*/
+
+# Local dumps, extracted shaders, screenshots, scratch data
+work/
+refs/
+
+# Build outputs & caches
+build/
+build_test/
+out_archive_arm64/
+out_ps_online/
+out_ps_vk_arm64/
+dist/
+__pycache__/
+*.pyc
+*.o
+*.a
+*.so
+*.apk
+*.dex
+
+# Signing keys & secrets
+*.keystore
+*.jks
+*.p12
+*.key
+*.pem
+
+# Internal notes / logs
+NFSPS_PORT_PLAN.md
+AGENTS.md
+*.log
+
+# Local tools & downloaded tarballs
+tools/ccache/
+third_party/*.tar.gz
