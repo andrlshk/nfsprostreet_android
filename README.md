@@ -34,7 +34,7 @@
   - **16 launcher languages:** English, Русский, Español, Português (BR), Українська, Bahasa Indonesia, Türkçe, 简体中文, Polski, Deutsch, Français, Italiano, 繁體中文, Tiếng Việt, Filipino, العربية (RTL).
   - **In-game language selector** right in the launcher, plus built-in **localization & voiceover import/download** (automatically detects missing language packs and installs them straight into the discovered game folder).
   - Built-in archive extractor (`libarchive` + `libzstd` + `liblzma`) supporting `.tar.zst`, `.7z`, `.zip`, `.rar`, `.tar.xz`.
-  - Automatic nested folder detection for `nfs.exe` inside `/sdcard/nfsps/`.
+  - Automatic nested folder detection for `nfs.exe` inside `/storage/emulated/0/nfsps/`.
   - Exact screen aspect-ratio resolution list (`480p` up to native).
 - **Controls & Live HUD Editor**
   - **3 gearbox / shifting modes:** sequential `Shift Up / Down` buttons, **swipe shifter**, and full **H-pattern gearbox** (`1–6`, `R`, `N`) with optional **clutch** pedal.
@@ -62,8 +62,8 @@
 1. Download and install **`nfsps-v1.0.apk`** (`~35 MB`) from [Releases](https://github.com/andrlshk/nfsprostreet_android/releases/latest).
 2. On first launch, grant **All files access** (`MANAGE_EXTERNAL_STORAGE`).
 3. Choose one option:
-   - Unpack your archive (`.tar.zst`, `.7z`, `.zip`, `.rar`, `.tar.xz`) right inside the launcher into `/sdcard/nfsps/`, **or**
-   - Copy your existing PC game folder into `/sdcard/nfsps/` (nested subfolders are scanned automatically).
+   - Unpack your archive (`.tar.zst`, `.7z`, `.zip`, `.rar`, `.tar.xz`) right inside the launcher into `/storage/emulated/0/nfsps/`, **or**
+   - Copy your existing PC game folder into `/storage/emulated/0/nfsps/` (nested subfolders are scanned automatically).
 4. *(Optional)* In **Graphics**, select your preferred render resolution (strictly matching your screen aspect ratio) and driver (`Turnip Mesa 27` on Snapdragon / Adreno).
 
 ---
@@ -87,7 +87,7 @@ For the best FPS while keeping cars sharp and detailed:
 
 ## Bug Reports
 
-Please attach **`/sdcard/nfsps/nfsps_on.log`** and include:
+Please attach **`/storage/emulated/0/nfsps/nfsps_on.log`** and include:
 - Device model & SoC
 - Android version
 - Driver (`system` or `Turnip`) and selected resolution
@@ -124,7 +124,7 @@ Please attach **`/sdcard/nfsps/nfsps_on.log`** and include:
   - **16 языков лаунчера:** English, Русский, Español, Português (BR), Українська, Bahasa Indonesia, Türkçe, 简体中文, Polski, Deutsch, Français, Italiano, 繁體中文, Tiếng Việt, Filipino, العربية (с поддержкой RTL).
   - **Удобный выбор языка игры** прямо в лаунчере + **импорт и скачивание локализации / озвучки** (лаунчер сам проверяет наличие нужного языкового пакета и ставит файлы именно в найденную папку игры).
   - Встроенный распаковщик (`.tar.zst`, `.7z`, `.zip`, `.rar`, `.tar.xz`) на базе `libarchive` + `libzstd` + `liblzma`.
-  - Автопоиск `nfs.exe` во вложенных папках внутри `/sdcard/nfsps/`.
+  - Автопоиск `nfs.exe` во вложенных папках внутри `/storage/emulated/0/nfsps/`.
   - Выбор разрешения строго под соотношение сторон вашего экрана (вплоть до `480p`).
 - **Управление и редактор HUD:**
   - **3 режима КПП:** обычные кнопки `Shift Up / Down`, **свайп-шифтер** и полноценная **H-образная коробка** (`1–6`, `R`, `N`) с кнопкой **сцепления**.
@@ -136,7 +136,7 @@ Please attach **`/sdcard/nfsps/nfsps_on.log`** and include:
 ### Установка
 1. Установите **`nfsps-v1.0.apk`** (~35 МБ).
 2. При первом запуске выдайте **Доступ ко всем файлам**.
-3. Распакуйте свой архив с игрой прямо в лаунчере в `/sdcard/nfsps/` **или** скопируйте папку с ПК-версией в `/sdcard/nfsps/`.
+3. Распакуйте свой архив с игрой прямо в лаунчере в `/storage/emulated/0/nfsps/` **или** скопируйте папку с ПК-версией в `/storage/emulated/0/nfsps/`.
 4. *(Опционально)* В разделе **Графика** выберите разрешение и драйвер (`Turnip Mesa 27` на Snapdragon/Adreno).
 
 ### Рекомендуемый пресет настроек (максимум FPS)
@@ -152,4 +152,4 @@ Please attach **`/sdcard/nfsps/nfsps_on.log`** and include:
 - Основной тест: **Xiaomi 12X** (SD 870 / Adreno 650) и **POCO F7** (`Xiaomi 25053PC47G`, Adreno 825). На Mali / PowerVR поведение может отличаться.
 
 ### Репорты багов
-Прикладывайте **`/sdcard/nfsps/nfsps_on.log`**, модель устройства/SoC, версию Android, выбранный драйвер и разрешение.
+Прикладывайте **`/storage/emulated/0/nfsps/nfsps_on.log`**, модель устройства/SoC, версию Android, выбранный драйвер и разрешение.
