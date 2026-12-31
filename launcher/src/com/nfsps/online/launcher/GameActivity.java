@@ -1,16 +1,30 @@
 package com.nfsps.online.launcher;
 
+import android.app.AlertDialog;
 import android.app.NativeActivity;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.input.InputManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
@@ -30,8 +44,35 @@ public final class GameActivity extends NativeActivity implements InputManager.I
 
     private static native void nativePushEscPulse();
     private static native void nativeSetGamepadConnected(int connected);
+    private static native void nativePostChar(int ch);
+    private static native int nativeIsInRace();
+    private static native int nativeShouldAutoKeyboard();
     private OnBackInvokedCallback backCallback;
     private InputManager inputMgr;
+    private Handler uiHandler;
+    private TextView kbEditPill;
+    private int lastAutoKbKey = 0;
+    private boolean kbDialogOpen = false;
+    private AlertDialog activeKbDlg = null;
+    private final Runnable kbVisTick = new Runnable() {
+        @Override public void run() {
+            int kbKey = 0;
+            try { kbKey = nativeShouldAutoKeyboard(); } catch (Throwable ignored) {}
+            if (kbEditPill != null) {
+                int wantVis = (kbKey != 0) ? View.VISIBLE : View.GONE;
+                if (kbEditPill.getVisibility() != wantVis) kbEditPill.setVisibility(wantVis);
+            }
+            if (kbKey != 0) {
+                if (kbKey != lastAutoKbKey && !kbDialogOpen) {
+                    lastAutoKbKey = kbKey;
+                    showSoftKeyboardDialog();
+                }
+            } else {
+                lastAutoKbKey = 0;
+            }
+            if (uiHandler != null) uiHandler.postDelayed(this, 250L);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,7 +95,99 @@ public final class GameActivity extends NativeActivity implements InputManager.I
         if (inputMgr != null) {
             inputMgr.registerInputDeviceListener(this, null);
         }
+        setupKeyboardOverlay();
         updateGamepadState();
+    }
+
+    private void setupKeyboardOverlay() {
+        try {
+            float d = getResources().getDisplayMetrics().density;
+            TextView pill = new TextView(this);
+            pill.setText("EDIT TEXT");
+            pill.setTextColor(Color.BLACK);
+            pill.setTextSize(12f);
+            pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setPadding(Math.round(14f * d), Math.round(7f * d), Math.round(14f * d), Math.round(7f * d));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(Color.parseColor("#D8C8F000"));
+            bg.setCornerRadius(18f * d);
+            pill.setBackground(bg);
+            pill.setVisibility(View.GONE);
+            pill.setOnClickListener(v -> showSoftKeyboardDialog());
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = Math.round(10f * d);
+            addContentView(pill, lp);
+            kbEditPill = pill;
+
+            uiHandler = new Handler(Looper.getMainLooper());
+            uiHandler.post(kbVisTick);
+        } catch (Throwable ignored) {}
+    }
+
+    private void showSoftKeyboardDialog() {
+        if (kbDialogOpen || isFinishing()) return;
+        kbDialogOpen = true;
+        final EditText et = new EditText(this);
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        et.setHint("Nickname / Text");
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.GRAY);
+        et.setBackgroundColor(Color.parseColor("#181818"));
+        int pad = Math.round(14f * getResources().getDisplayMetrics().density);
+        et.setPadding(pad, pad, pad, pad);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("INPUT TEXT")
+                .setView(et)
+                .setPositiveButton("OK", (d, w) -> sendTextToGame(et.getText().toString(), false))
+                .setNeutralButton("CLEAR", (d, w) -> {
+                    for (int i = 0; i < 16; i++) {
+                        try { nativePostChar(0x08); } catch (Throwable ignored) {}
+                    }
+                })
+                .setNegativeButton("CANCEL", null)
+                .create();
+        dlg.setCanceledOnTouchOutside(false);
+        et.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                sendTextToGame(et.getText().toString(), true);
+                dlg.dismiss();
+                return true;
+            }
+            return false;
+        });
+        dlg.setOnShowListener(d -> {
+            et.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT);
+        });
+        dlg.setOnDismissListener(d -> {
+            if (activeKbDlg == dlg) activeKbDlg = null;
+            kbDialogOpen = false;
+            applyImmersive();
+        });
+        activeKbDlg = dlg;
+        dlg.show();
+    }
+
+    private void sendTextToGame(String s, boolean sendEnter) {
+        if (s != null) {
+            for (int i = 0; i < s.length(); i++) {
+                char ch = s.charAt(i);
+                if (ch >= 32 && ch < 127) {
+                    try { nativePostChar(ch); } catch (Throwable ignored) {}
+                }
+            }
+        }
+        if (sendEnter) {
+            try { nativePostChar(0x0D); } catch (Throwable ignored) {}
+        }
     }
 
     @Override
@@ -72,6 +205,15 @@ public final class GameActivity extends NativeActivity implements InputManager.I
 
     @Override
     protected void onDestroy() {
+        if (activeKbDlg != null) {
+            try { activeKbDlg.dismiss(); } catch (Throwable ignored) {}
+            activeKbDlg = null;
+        }
+        kbDialogOpen = false;
+        if (uiHandler != null) {
+            uiHandler.removeCallbacksAndMessages(null);
+            uiHandler = null;
+        }
         if (inputMgr != null) {
             try { inputMgr.unregisterInputDeviceListener(this); } catch (Throwable ignored) {}
             inputMgr = null;

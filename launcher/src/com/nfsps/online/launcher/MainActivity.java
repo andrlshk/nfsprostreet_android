@@ -85,7 +85,65 @@ public final class MainActivity extends Activity {
     private static final int REQ_PICK_LOC_ZIP = 4102;
     private static final int REQ_PICK_SAVE_ZIP = 4103;
     private static final int REQ_PICK_GAME_ARCHIVE = 4104;
+    private static final String ACTION_INSTALL_RESULT = "com.nfsps.online.launcher.INSTALL_RESULT";
     private Runnable sWizardRefreshCb = null;
+
+    public interface UpdateDownloadCb {
+        void onProgress(long got, long total);
+        void onDone(boolean ok, String msg);
+        void onInstallStatus(String kind, String msg);
+    }
+
+    private volatile String lastUpdateApkUrl = "";
+    private volatile long lastUpdateApkSize = 0L;
+    private volatile String lastDownloadedApkPath = "";
+    private volatile UpdateDownloadCb activeUpdateCb = null;
+    private boolean installReceiverRegistered = false;
+
+    private final android.content.BroadcastReceiver installReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(android.content.Context context, Intent intent) {
+            if (intent == null || !ACTION_INSTALL_RESULT.equals(intent.getAction())) return;
+            int status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS,
+                    android.content.pm.PackageInstaller.STATUS_FAILURE);
+            String msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE);
+            UpdateDownloadCb cb = activeUpdateCb;
+            if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) {
+                    confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try {
+                        startActivity(confirm);
+                        if (cb != null) runOnUiThread(() -> cb.onInstallStatus("prompt", "Confirm install in system dialog..."));
+                    } catch (Throwable t) {
+                        String err = t.getMessage() != null ? t.getMessage() : "Failed to open installer";
+                        if (cb != null) runOnUiThread(() -> cb.onInstallStatus("err", err));
+                    }
+                }
+            } else if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+                if (cb != null) runOnUiThread(() -> cb.onInstallStatus("ok", "Installed"));
+            } else if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED) {
+                if (cb != null) runOnUiThread(() -> cb.onInstallStatus("aborted", "Install cancelled"));
+            } else {
+                String why;
+                if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT) {
+                    why = "Signature conflict: uninstall old version and install new APK";
+                } else if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_STORAGE) {
+                    why = "Not enough free storage";
+                } else if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_INVALID) {
+                    why = "Invalid or incomplete APK — download again";
+                } else if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+                    why = "APK incompatible with this device (ABI/Android)";
+                } else if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_BLOCKED) {
+                    why = "Install blocked by system / Play Protect";
+                } else {
+                    why = "Install failed (code " + status + ")";
+                }
+                String detail = why + (msg != null && !msg.isEmpty() ? " (" + msg + ")" : "");
+                if (cb != null) runOnUiThread(() -> cb.onInstallStatus("err", detail));
+            }
+        }
+    };
 
     private ProStreetMenuView menuView;
     private TouchHudEditorView hudEditorView;
@@ -128,11 +186,29 @@ public final class MainActivity extends Activity {
             getWindow().setAttributes(lp);
         }
         applyImmersive();
+        if (!installReceiverRegistered) {
+            android.content.IntentFilter f = new android.content.IntentFilter(ACTION_INSTALL_RESULT);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(installReceiver, f, android.content.Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(installReceiver, f);
+            }
+            installReceiverRegistered = true;
+        }
         loadConfigs();
         i18n = new LauncherI18n(getUiStr("ui_lang", ""));
         menuView = new ProStreetMenuView(this, this);
         setContentView(menuView);
         applyImmersive();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (installReceiverRegistered) {
+            try { unregisterReceiver(installReceiver); } catch (Throwable ignored) {}
+            installReceiverRegistered = false;
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -760,14 +836,195 @@ public final class MainActivity extends Activity {
                 String html = rel.optString("html_url", "https://github.com/" + repo + "/releases");
                 String notes = rel.optString("body", "");
                 if (notes.length() > 240) notes = notes.substring(0, 240) + "...";
+                String apkUrl = "";
+                long apkSize = 0L;
+                org.json.JSONArray assets = rel.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject a = assets.optJSONObject(i);
+                        if (a == null) continue;
+                        String name = a.optString("name", "").toLowerCase(Locale.US);
+                        if (name.endsWith(".apk")) {
+                            apkUrl = a.optString("browser_download_url", "");
+                            apkSize = a.optLong("size", 0L);
+                            if (!apkUrl.isEmpty()) break;
+                        }
+                    }
+                }
+                lastUpdateApkUrl = apkUrl;
+                lastUpdateApkSize = apkSize;
                 final String info = tag.isEmpty()
                         ? "No releases found"
-                        : ("Latest: " + tag + "  |  Installed: " + curVer + (notes.isEmpty() ? "" : ("\n\n" + notes)));
+                        : ("Latest: " + tag + "  |  Installed: " + curVer
+                                + (apkSize > 0 ? ("  |  " + (apkSize / (1024L * 1024L)) + " MB") : "")
+                                + (notes.isEmpty() ? "" : ("\n\n" + notes)));
                 final String outUrl = html;
                 runOnUiThread(() -> cb.accept(outUrl, info));
             } catch (Throwable t) {
                 final String err = "Check failed: " + t.getMessage();
                 runOnUiThread(() -> cb.accept("err", err));
+            }
+        }).start();
+    }
+
+    public String getLastUpdateApkUrl() { return lastUpdateApkUrl; }
+    public long getLastUpdateApkSize() { return lastUpdateApkSize; }
+    public String getLastDownloadedApkPath() { return lastDownloadedApkPath; }
+
+    private void installApkWithPackageInstaller(File apkFile) throws Exception {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            Intent perm = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+            perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(perm);
+            throw new IllegalStateException("NEED_INSTALL_PERMISSION");
+        }
+        android.content.pm.PackageInstaller pi = getPackageManager().getPackageInstaller();
+        android.content.pm.PackageInstaller.SessionParams params =
+                new android.content.pm.PackageInstaller.SessionParams(
+                        android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setSize(apkFile.length());
+        int sessionId = pi.createSession(params);
+        try (android.content.pm.PackageInstaller.Session session = pi.openSession(sessionId)) {
+            try (java.io.OutputStream out = session.openWrite("nfsps_update.apk", 0, apkFile.length());
+                 FileInputStream in = new FileInputStream(apkFile)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                session.fsync(out);
+            }
+            Intent intent = new Intent(ACTION_INSTALL_RESULT);
+            intent.setPackage(getPackageName());
+            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 31) flags |= android.app.PendingIntent.FLAG_MUTABLE;
+            android.app.PendingIntent statusIntent = android.app.PendingIntent.getBroadcast(this, sessionId, intent, flags);
+            session.commit(statusIntent.getIntentSender());
+        }
+    }
+
+    public void installDownloadedUpdate(UpdateDownloadCb cb) {
+        activeUpdateCb = cb;
+        final String path = lastDownloadedApkPath;
+        if (path == null || path.isEmpty()) {
+            if (cb != null) cb.onInstallStatus("err", "No downloaded APK found");
+            return;
+        }
+        new Thread(() -> {
+            try {
+                File f = new File(path);
+                if (!f.isFile() || f.length() < 1024L) {
+                    if (cb != null) runOnUiThread(() -> cb.onInstallStatus("err", "Downloaded APK missing or invalid"));
+                    return;
+                }
+                installApkWithPackageInstaller(f);
+            } catch (IllegalStateException permEx) {
+                if ("NEED_INSTALL_PERMISSION".equals(permEx.getMessage())) {
+                    if (cb != null) runOnUiThread(() -> cb.onInstallStatus("perm", "Allow 'Install unknown apps' and tap INSTALL APK again"));
+                } else {
+                    String m = permEx.getMessage();
+                    if (cb != null) runOnUiThread(() -> cb.onInstallStatus("err", m != null ? m : "Install error"));
+                }
+            } catch (Throwable t) {
+                String m = t.getMessage();
+                if (cb != null) runOnUiThread(() -> cb.onInstallStatus("err", m != null ? m : "Install error"));
+            }
+        }).start();
+    }
+
+    public void downloadAndInstallUpdate(String apkUrl, UpdateDownloadCb cb) {
+        activeUpdateCb = cb;
+        if (apkUrl == null || apkUrl.trim().isEmpty()) {
+            if (cb != null) cb.onDone(false, "No APK asset URL in latest release");
+            return;
+        }
+        final long expectedHint = lastUpdateApkSize;
+        new Thread(() -> {
+            File tmp = null;
+            try {
+                File cacheDir = getExternalCacheDir();
+                if (cacheDir == null) cacheDir = getCacheDir();
+                if (!cacheDir.exists()) cacheDir.mkdirs();
+                tmp = new File(cacheDir, "nfsps_update.apk.part");
+                File outApk = new File(cacheDir, "nfsps_update.apk");
+
+                String curUrl = apkUrl.trim();
+                java.net.HttpURLConnection conn = null;
+                for (int hop = 0; hop < 8; hop++) {
+                    java.net.URL u = new java.net.URL(curUrl);
+                    conn = (java.net.HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestProperty("User-Agent", "NFSPS-Android-Launcher");
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    int code = conn.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) throw new java.io.IOException("Redirect without Location");
+                        curUrl = new java.net.URL(u, loc).toString();
+                        continue;
+                    }
+                    if (code != 200) {
+                        conn.disconnect();
+                        throw new java.io.IOException("HTTP " + code);
+                    }
+                    break;
+                }
+                if (conn == null) throw new java.io.IOException("Too many redirects");
+                long total = conn.getContentLengthLong();
+                if (total <= 0) total = expectedHint;
+                long got = 0L;
+                long lastUi = 0L;
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        got += n;
+                        if (cb != null && (got - lastUi >= 131072L || (total > 0 && got == total))) {
+                            lastUi = got;
+                            final long fg = got, ft = total;
+                            runOnUiThread(() -> cb.onProgress(fg, ft));
+                        }
+                    }
+                    out.flush();
+                } finally {
+                    conn.disconnect();
+                }
+                if (tmp.length() < 1024L * 100L) {
+                    throw new java.io.IOException("Downloaded file too small (" + tmp.length() + " B)");
+                }
+                byte[] magic = new byte[4];
+                try (FileInputStream fi = new FileInputStream(tmp)) {
+                    if (fi.read(magic) != 4 || magic[0] != 'P' || magic[1] != 'K' || magic[2] != 3 || magic[3] != 4) {
+                        throw new java.io.IOException("Downloaded file is not a valid APK");
+                    }
+                }
+                if (outApk.exists()) outApk.delete();
+                if (!tmp.renameTo(outApk)) {
+                    try (FileInputStream fi = new FileInputStream(tmp);
+                         FileOutputStream fo = new FileOutputStream(outApk)) {
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = fi.read(buf)) > 0) fo.write(buf, 0, n);
+                    }
+                    tmp.delete();
+                }
+                lastDownloadedApkPath = outApk.getAbsolutePath();
+                if (cb != null) runOnUiThread(() -> cb.onDone(true, "Downloaded (" + (outApk.length() / (1024L * 1024L)) + " MB). Opening installer..."));
+                try {
+                    installApkWithPackageInstaller(outApk);
+                } catch (IllegalStateException permEx) {
+                    if ("NEED_INSTALL_PERMISSION".equals(permEx.getMessage())) {
+                        if (cb != null) runOnUiThread(() -> cb.onInstallStatus("perm", "Allow 'Install unknown apps' and tap INSTALL APK again"));
+                    } else {
+                        throw permEx;
+                    }
+                }
+            } catch (Throwable t) {
+                if (tmp != null && tmp.exists()) tmp.delete();
+                final String err = "Download failed: " + (t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+                if (cb != null) runOnUiThread(() -> cb.onDone(false, err));
             }
         }).start();
     }
@@ -1078,6 +1335,7 @@ public final class MainActivity extends Activity {
         List<String> out = new ArrayList<>();
         out.add("system");
         out.add("libvulkan_freedreno.so");
+        out.add("libvulkan_freedreno_gen8.so");
         File[] files = getDriverCacheDir().listFiles();
         if (files != null) {
             for (File f : files) {
@@ -1432,9 +1690,76 @@ public final class MainActivity extends Activity {
             return;
         }
         saveConfigs();
+        restoreOriginalEnglishIfNeeded();
         Intent i = new Intent(this, GameActivity.class);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(i);
+    }
+
+    /**
+     * Some Russian PC repacks overwrite English_*.bin with Russian_*.bin while leaving
+     * untouched originals in English_ficken.bin / ficken_Frontend.bin / ficken_InGame.bin.
+     * Restore English_*.bin strictly when English_Global.bin is byte-identical to
+     * Russian_Global.bin and the backup files exist beside it.
+     */
+    private static File findFileIgnoreCase(File dir, String name) {
+        if (dir == null || !dir.isDirectory()) return null;
+        File[] list = dir.listFiles();
+        if (list == null) return null;
+        for (File f : list) {
+            if (f.isFile() && f.getName().equalsIgnoreCase(name)) return f;
+        }
+        return null;
+    }
+
+    private void restoreOriginalEnglishIfNeeded() {
+        try {
+            File root = resolveGameDir();
+            if (root == null) return;
+            File langDir = findDirIgnoreCase(root, "LANGUAGES");
+            if (langDir == null || !langDir.isDirectory()) return;
+            File engG = findFileIgnoreCase(langDir, "English_Global.bin");
+            File rusG = findFileIgnoreCase(langDir, "Russian_Global.bin");
+            File bakG = findFileIgnoreCase(langDir, "English_ficken.bin");
+            if (engG == null || rusG == null || bakG == null) return;
+            if (engG.length() != rusG.length() || bakG.length() == rusG.length()) return;
+            if (!filesEqualBytes(engG, rusG)) return;
+            copyFileOverwrite(bakG, engG);
+            File bakF = findFileIgnoreCase(langDir, "ficken_Frontend.bin");
+            File engF = findFileIgnoreCase(langDir, "English_Frontend.bin");
+            if (bakF != null && engF != null) copyFileOverwrite(bakF, engF);
+            File bakI = findFileIgnoreCase(langDir, "ficken_InGame.bin");
+            File engI = findFileIgnoreCase(langDir, "English_InGame.bin");
+            if (bakI != null && engI != null) copyFileOverwrite(bakI, engI);
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean filesEqualBytes(File a, File b) {
+        if (a.length() != b.length()) return false;
+        try (InputStream ia = new FileInputStream(a); InputStream ib = new FileInputStream(b)) {
+            byte[] ba = new byte[8192], bb = new byte[8192];
+            int na;
+            while ((na = ia.read(ba)) > 0) {
+                int nb = 0;
+                while (nb < na) {
+                    int r = ib.read(bb, nb, na - nb);
+                    if (r < 0) return false;
+                    nb += r;
+                }
+                for (int i = 0; i < na; i++) if (ba[i] != bb[i]) return false;
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void copyFileOverwrite(File src, File dst) throws java.io.IOException {
+        try (InputStream in = new FileInputStream(src); java.io.OutputStream out = new FileOutputStream(dst, false)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
     }
 
     public String readLogTail(int maxLines) {

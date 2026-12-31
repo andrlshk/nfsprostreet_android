@@ -29,9 +29,13 @@ static ANativeWindow *g_window = NULL;
 static AAssetManager *g_asset_mgr = NULL;
 AAssetManager *plat_get_asset_manager(void) { return g_asset_mgr; }
 static _Atomic int g_running = 0;
+static _Atomic int g_app_paused = 0;
 static _Atomic int g_hw_up = 0, g_hw_down = 0, g_hw_left = 0, g_hw_right = 0;
 static _Atomic int g_hw_enter = 0, g_hw_esc = 0, g_hw_space = 0;
 static _Atomic uint64_t g_esc_pulse_until_ns = 0;
+static _Atomic uint64_t g_up_pulse_until_ns = 0;
+static _Atomic uint64_t g_down_pulse_until_ns = 0;
+static _Atomic uint64_t g_enter_pulse_until_ns = 0;
 static _Atomic int g_gamepad_connected = 0;
 static _Atomic int g_shift_swipe_invert = 0;
 static _Atomic uint64_t g_swipe_anim_until_ns = 0;
@@ -44,6 +48,68 @@ __attribute__((visibility("default")))
 void Java_com_nfsps_online_launcher_GameActivity_nativePushEscPulse(void *env, void *cls) {
     (void)env; (void)cls;
     atomic_store(&g_esc_pulse_until_ns, now_ns() + 80000000ull);
+}
+
+static _Atomic int g_reward_sel = 0;
+static _Atomic int g_reward_was_active = 0;
+
+static int fe_has_pkg_substr(const char *sub1, const char *sub2) {
+    if (!g_mem || !mem_is_committed(0x00ab27d8u)) return 0;
+    uint32_t cfeng = MR32(0x00ab27d8u);
+    if (!cfeng || !mem_is_committed(cfeng)) return 0;
+    uint32_t fe = MR32(cfeng);
+    if (!fe || !mem_is_committed(fe + 0xe0u)) return 0;
+    uint32_t cnt = MR32(fe + 0xdcu), node = MR32(fe + 0xe0u);
+    for (uint32_t i = 0; i < cnt && i < 64u && node && mem_is_committed(node + 0x24u); i++) {
+        uint32_t p = MR32(node + 0x0cu);
+        if (p && mem_is_committed(p + 1u)) {
+            char name[64];
+            size_t k = 0;
+            while (k < sizeof(name) - 1 && mem_is_committed(p + (uint32_t)k)) {
+                char c = (char)g_mem[p + k];
+                if (!c) break;
+                name[k++] = c;
+            }
+            name[k] = 0;
+            if (name[0] && ((sub1 && strcasestr(name, sub1) != NULL)
+                         || (sub2 && strcasestr(name, sub2) != NULL))) {
+                return 1;
+            }
+        }
+        node = MR32(node + 4u);
+    }
+    return 0;
+}
+
+__attribute__((visibility("default")))
+void Java_com_nfsps_online_launcher_GameActivity_nativePushMenuKey(void *env, void *cls, int key) {
+    (void)env; (void)cls;
+    uint64_t until = now_ns() + 80000000ull;
+    if (key == 0) {
+        atomic_store(&g_reward_sel, 0);
+        atomic_store(&g_up_pulse_until_ns, until);
+    } else if (key == 1) {
+        atomic_store(&g_reward_sel, 1);
+        atomic_store(&g_down_pulse_until_ns, until);
+    } else if (key == 2) {
+        atomic_store(&g_enter_pulse_until_ns, until);
+    }
+}
+
+void plat_fatal_log(const char *msg);
+
+__attribute__((visibility("default")))
+int Java_com_nfsps_online_launcher_GameActivity_nativeShouldShowMenuDpad(void *env, void *cls) {
+    (void)env; (void)cls;
+    int hit = fe_has_pkg_substr("FE_SelectRewardCar", "FEMarkerSelection");
+    static int s_prev_hit = -1;
+    if (hit != s_prev_hit) {
+        s_prev_hit = hit;
+        char msg[64];
+        snprintf(msg, sizeof msg, "menu_dpad: show=%d", hit);
+        plat_fatal_log(msg);
+    }
+    return hit;
 }
 
 __attribute__((visibility("default")))
@@ -59,8 +125,70 @@ static _Atomic uint64_t g_mouse_click_until_ns = 0;
 static float g_touch_last_nx = 0.5f, g_touch_last_ny = 0.5f;
 
 extern void win32_post_mouse(float nx, float ny, int evt);
+extern void win32_post_char(uint32_t ch);
 void plat_fatal_log(const char *msg);
 static uint64_t now_ns(void);
+
+__attribute__((visibility("default")))
+void Java_com_nfsps_online_launcher_GameActivity_nativePostChar(void *env, void *cls, int ch) {
+    (void)env; (void)cls;
+    if (ch > 0 && ch < 128) {
+        win32_post_char((uint32_t)ch);
+    }
+}
+
+__attribute__((visibility("default")))
+int Java_com_nfsps_online_launcher_GameActivity_nativeShouldAutoKeyboard(void *env, void *cls) {
+    (void)env; (void)cls;
+    if (!g_mem || !mem_is_committed(0xabb510u)) return 0;
+    if (MR32(0xabb510u) == 6u) return 0;
+    /* Primary trigger: global FEKeyboardInput singleton (vtable 0x00975028 at 0x00A55248).
+     * FEKeyboardInput::IsActive() (0x0058da80) checks *(uint32_t*)(0x00A55248 + 0x27C) != 0.
+     * Return the active widget pointer so switching field A -> B re-triggers auto-open.
+     * Also wait past FEKeyboardInput::NotifyChar's 30-frame startup grace period (+0x280/+0x284). */
+    if (mem_is_committed(0x00a554c4u)) {
+        uint32_t ptr = MR32(0x00a554c4u);
+        if (ptr != 0u) {
+            int ready = 1;
+            if (mem_is_committed(0x00a554c8u) && mem_is_committed(0x00a554ccu)) {
+                ready = (g_mem[0x00a554ccu] != 0u || MR32(0x00a554c8u) >= 0x1eu);
+            }
+            if (ready) return (int)(ptr & 0x7fffffffu) ? (int)(ptr & 0x7fffffffu) : 1;
+            return 0;
+        }
+    }
+    if (!mem_is_committed(0x00ab27d8u)) return 0;
+    uint32_t cfeng = MR32(0x00ab27d8u);
+    if (!cfeng || !mem_is_committed(cfeng)) return 0;
+    uint32_t fe = MR32(cfeng);
+    if (!fe || !mem_is_committed(fe + 0xe0u)) return 0;
+    uint32_t cnt = MR32(fe + 0xdcu), node = MR32(fe + 0xe0u);
+    for (uint32_t i = 0; i < cnt && i < 64u && node && mem_is_committed(node + 0x24u); i++) {
+        uint32_t p = MR32(node + 0x0cu);
+        if (p && mem_is_committed(p + 1u)) {
+            char name[64];
+            size_t k = 0;
+            while (k < sizeof(name) - 1 && mem_is_committed(p + (uint32_t)k)) {
+                char c = (char)g_mem[p + k];
+                if (!c) break;
+                name[k++] = c;
+            }
+            name[k] = 0;
+            if (name[0] && (strcasestr(name, "Keyboard") != NULL || strcasestr(name, "CDKey") != NULL)) {
+                return 1;
+            }
+        }
+        node = MR32(node + 4u);
+    }
+    return 0;
+}
+
+__attribute__((visibility("default")))
+int Java_com_nfsps_online_launcher_GameActivity_nativeIsInRace(void *env, void *cls) {
+    (void)env; (void)cls;
+    if (!g_mem || !mem_is_committed(0xabb510u)) return 0;
+    return MR32(0xabb510u) == 6u ? 1 : 0;
+}
 
 typedef struct {
     float x0, y0, x1, y1;
@@ -992,12 +1120,13 @@ void plat_input_poll(uint8_t *state, uint32_t size) {
     if (!state) return;
     if (size == 256) {
         uint32_t m = atomic_load(&g_drv_mask);
-        if (g_hw_up    || (m & (1u << BTN_GAS)))       state[0xC8] = 0x80; /* DIK_UP */
-        if (g_hw_down  || (m & (1u << BTN_BRAKE)))     state[0xD0] = 0x80; /* DIK_DOWN */
-        if (g_hw_left  || (m & (1u << BTN_LEFT)))      state[0xCB] = 0x80; /* DIK_LEFT */
-        if (g_hw_right || (m & (1u << BTN_RIGHT)))     state[0xCD] = 0x80; /* DIK_RIGHT */
-        if (g_hw_enter)                                state[0x1C] = 0x80; /* DIK_RETURN */
-        if (g_hw_esc || (now_ns() < atomic_load(&g_esc_pulse_until_ns)) || (m & (1u << BTN_PAUSE))) state[0x01] = 0x80; /* DIK_ESCAPE */
+        uint64_t t_now = now_ns();
+        if (g_hw_up    || (t_now < atomic_load(&g_up_pulse_until_ns))    || (m & (1u << BTN_GAS)))   state[0xC8] = 0x80; /* DIK_UP */
+        if (g_hw_down  || (t_now < atomic_load(&g_down_pulse_until_ns))  || (m & (1u << BTN_BRAKE))) state[0xD0] = 0x80; /* DIK_DOWN */
+        if (g_hw_left  || (m & (1u << BTN_LEFT)))  state[0xCB] = 0x80; /* DIK_LEFT */
+        if (g_hw_right || (m & (1u << BTN_RIGHT))) state[0xCD] = 0x80; /* DIK_RIGHT */
+        if (g_hw_enter || (t_now < atomic_load(&g_enter_pulse_until_ns)))                            state[0x1C] = 0x80; /* DIK_RETURN */
+        if (g_hw_esc   || (t_now < atomic_load(&g_esc_pulse_until_ns))   || (m & (1u << BTN_PAUSE))) state[0x01] = 0x80; /* DIK_ESCAPE */
         if (m & (1u << BTN_HANDBRAKE) || g_hw_space)   state[0x52] = 0x80; /* DIK_NUMPAD0 (default HANDBRAKE) */
         if (m & (1u << BTN_CLUTCH))                    state[0x39] = 0x80; /* DIK_SPACE (default CLUTCH) */
         if (m & (1u << BTN_CAM_CHANGE))                state[0x2E] = 0x80; /* DIK_C (default CAM_ACTION_CHANGE) */
@@ -1059,6 +1188,10 @@ static aaudio_data_callback_result_t aaudio_cb(AAudioStream *s, void *ud, void *
     (void)s; (void)ud;
     uint32_t need = (uint32_t)numFrames * g_ach * 2u;
     uint8_t *out = (uint8_t *)audioData;
+    if (atomic_load(&g_app_paused)) {
+        memset(out, 0, need);
+        return AAUDIO_CALLBACK_RESULT_CONTINUE;
+    }
     pthread_mutex_lock(&g_amtx);
     uint32_t avail = g_aw - g_ar;
     if (!g_aud_primed) {
@@ -1123,7 +1256,9 @@ static void aaudio_open_locked(uint32_t rate, uint32_t channels) {
     int32_t got_rate = AAudioStream_getSampleRate(g_astream);
     int32_t got_ch = AAudioStream_getChannelCount(g_astream);
     aaudio_format_t got_fmt = AAudioStream_getFormat(g_astream);
-    aaudio_result_t src = AAudioStream_requestStart(g_astream);
+    aaudio_result_t src = atomic_load(&g_app_paused)
+            ? AAudioStream_requestPause(g_astream)
+            : AAudioStream_requestStart(g_astream);
     g_arate = (uint32_t)(got_rate > 0 ? got_rate : (int32_t)rate);
     g_ach = (uint32_t)(got_ch > 0 ? got_ch : (int32_t)channels);
     char msg[192];
@@ -1349,6 +1484,23 @@ static void on_cmd(struct android_app *app, int32_t cmd) {
             if (pthread_create(&th, NULL, boot_thread, NULL) == 0) pthread_detach(th);
         }
         break;
+    case APP_CMD_PAUSE:
+    case APP_CMD_STOP:
+        atomic_store(&g_app_paused, 1);
+        pthread_mutex_lock(&g_amtx);
+        if (g_astream) {
+            AAudioStream_requestPause(g_astream);
+        }
+        pthread_mutex_unlock(&g_amtx);
+        break;
+    case APP_CMD_RESUME:
+        atomic_store(&g_app_paused, 0);
+        pthread_mutex_lock(&g_amtx);
+        if (g_astream) {
+            AAudioStream_requestStart(g_astream);
+        }
+        pthread_mutex_unlock(&g_amtx);
+        break;
     case APP_CMD_TERM_WINDOW:
         { extern void dxvk_ps_window(ANativeWindow *win); dxvk_ps_window(NULL); }
         pthread_mutex_lock(&g_win_lock);
@@ -1374,6 +1526,10 @@ static int32_t on_input(struct android_app *app, AInputEvent *ev) {
         if (kc == AKEYCODE_DPAD_LEFT || kc == AKEYCODE_A) { g_hw_left = down; return 1; }
         if (kc == AKEYCODE_DPAD_RIGHT || kc == AKEYCODE_D) { g_hw_right = down; return 1; }
         if (kc == AKEYCODE_ENTER || kc == AKEYCODE_BUTTON_A) { g_hw_enter = down; return 1; }
+        if (kc == AKEYCODE_DEL) {
+            if (down) win32_post_char(0x08u);
+            return 1;
+        }
         if (kc == AKEYCODE_BACK || kc == AKEYCODE_ESCAPE || kc == AKEYCODE_BUTTON_B) {
             g_hw_esc = down;
             if (down) atomic_store(&g_esc_pulse_until_ns, now_ns() + 80000000ull);
@@ -1431,6 +1587,29 @@ static int32_t on_input(struct android_app *app, AInputEvent *ev) {
                 atomic_store(&g_cur_gear_idx, btn - BTN_GEAR_R);
             }
             if (btn < 0 && atomic_load(&g_touch_ptr_id) < 0) {
+                /* Direct touch-to-select on FE_SelectRewardCar.fng (PC version has no mouse hitboxes).
+                 * Card 0 (COBALT SS): top half; Card 1 (CIVIC): bottom half. Tap selects, second tap confirms. */
+                int on_reward = fe_has_pkg_substr("FE_SelectRewardCar", NULL);
+                if (on_reward) {
+                    if (!atomic_exchange(&g_reward_was_active, 1)) {
+                        atomic_store(&g_reward_sel, 0);
+                    }
+                    if (nx >= 0.25f && nx <= 0.75f && ny >= 0.22f && ny <= 0.78f) {
+                        uint64_t until = now_ns() + 80000000ull;
+                        int target = (ny < 0.50f) ? 0 : 1;
+                        int cur = atomic_load(&g_reward_sel);
+                        if (cur == target) {
+                            atomic_store(&g_enter_pulse_until_ns, until);
+                        } else {
+                            atomic_store(&g_reward_sel, target);
+                            if (target == 0) atomic_store(&g_up_pulse_until_ns, until);
+                            else             atomic_store(&g_down_pulse_until_ns, until);
+                        }
+                        return 1;
+                    }
+                } else {
+                    atomic_store(&g_reward_was_active, 0);
+                }
                 atomic_store(&g_touch_ptr_id, pid);
                 g_touch_last_nx = nx;
                 g_touch_last_ny = ny;

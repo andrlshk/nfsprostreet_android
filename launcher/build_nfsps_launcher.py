@@ -46,6 +46,7 @@ def make_manifest(vcode, vname, debuggable=False):
         ("uses-permission", [(True, "name", "android.permission.VIBRATE")], []),
         ("uses-permission", [(True, "name", "android.permission.WAKE_LOCK")], []),
         ("uses-permission", [(True, "name", "android.permission.INTERNET")], []),
+        ("uses-permission", [(True, "name", "android.permission.REQUEST_INSTALL_PACKAGES")], []),
         ("uses-permission", [(True, "name", "android.permission.MANAGE_EXTERNAL_STORAGE")], []),
         ("uses-permission", [(True, "name", "android.permission.READ_EXTERNAL_STORAGE"), (True, "maxSdkVersion", 29)], []),
         ("uses-permission", [(True, "name", "android.permission.WRITE_EXTERNAL_STORAGE"), (True, "maxSdkVersion", 29)], []),

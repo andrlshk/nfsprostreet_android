@@ -388,7 +388,8 @@ public final class ProStreetMenuView extends FrameLayout {
         List<String> drvs = act.listAvailableDrivers();
         for (String d : drvs) {
             String label = "system".equals(d) ? l.t("drv_sys")
-                    : ("libvulkan_freedreno.so".equals(d) ? l.t("drv_turnip") : d);
+                    : ("libvulkan_freedreno.so".equals(d) ? "TURNIP MESA 27 (ADRENO 6xx-7xx)"
+                    : ("libvulkan_freedreno_gen8.so".equals(d) ? "TURNIP GEN8 V17 (ADRENO 8xx)" : d));
             addChoiceRow(p, label, d.equals(curDrv), v -> {
                 act.setActiveDriver(d);
                 reloadCurrentPanel();
@@ -437,6 +438,18 @@ public final class ProStreetMenuView extends FrameLayout {
             addChoiceRow(p, w + "x" + h, sel, v -> {
                 act.setRtCfg("render_w", fw);
                 act.setRtCfg("render_h", fh);
+                reloadCurrentPanel();
+            });
+        }
+
+        addSubHeader(p, "FPS LIMIT");
+        String curFps = act.getRtCfg("fps_limit", "0");
+        int[] fpsVals = {0, 30, 45, 60, 90, 120};
+        for (int fv : fpsVals) {
+            final String fvs = String.valueOf(fv);
+            String label = (fv == 0) ? "UNLIMITED" : (fv + " FPS");
+            addChoiceRow(p, label, fvs.equals(curFps), v -> {
+                act.setRtCfg("fps_limit", fvs);
                 reloadCurrentPanel();
             });
         }
@@ -531,32 +544,98 @@ public final class ProStreetMenuView extends FrameLayout {
         addActionRow(p, l.t("backup"), false, v -> showBanner(act.backupSaves()));
     }
 
+    private boolean updateDownloading = false;
+    private int updateDownloadPct = 0;
+
+    private MainActivity.UpdateDownloadCb makeUpdateCb() {
+        return new MainActivity.UpdateDownloadCb() {
+            @Override public void onProgress(long got, long total) {
+                updateDownloading = true;
+                updateDownloadPct = (total > 0) ? (int) Math.min(100L, (got * 100L) / total) : 0;
+                lastUpdateMsg = (total > 0)
+                        ? ("Downloading: " + (got / (1024L * 1024L)) + " / " + (total / (1024L * 1024L)) + " MB (" + updateDownloadPct + "%)")
+                        : ("Downloading: " + (got / (1024L * 1024L)) + " MB");
+                if ("updates".equals(MENU_IDS[selectedIdx])) reloadCurrentPanel();
+            }
+            @Override public void onDone(boolean ok, String msg) {
+                updateDownloading = false;
+                lastUpdateMsg = msg;
+                if ("updates".equals(MENU_IDS[selectedIdx])) reloadCurrentPanel();
+            }
+            @Override public void onInstallStatus(String kind, String msg) {
+                updateDownloading = false;
+                lastUpdateMsg = msg;
+                if ("updates".equals(MENU_IDS[selectedIdx])) reloadCurrentPanel();
+            }
+        };
+    }
+
+    private void startInAppUpdateDownload() {
+        String apkUrl = act.getLastUpdateApkUrl();
+        if (apkUrl == null || apkUrl.isEmpty() || updateDownloading) return;
+        updateDownloading = true;
+        updateDownloadPct = 0;
+        lastUpdateMsg = "Starting download...";
+        if (!"updates".equals(MENU_IDS[selectedIdx])) {
+            for (int i = 0; i < MENU_IDS.length; i++) {
+                if ("updates".equals(MENU_IDS[i])) { selectedIdx = i; break; }
+            }
+            renderMenuList();
+        }
+        reloadCurrentPanel();
+        act.downloadAndInstallUpdate(apkUrl, makeUpdateCb());
+    }
+
     private void buildUpdatesPanel(LinearLayout p) {
         addInfoRow(p, "REPOSITORY", act.getGithubRepo());
         addInfoRow(p, "INSTALLED", act.getRealVersionName() + " (VC " + act.getRealVersionCode() + ")");
         addInfoRow(p, "STATUS", lastUpdateMsg != null ? lastUpdateMsg : act.i18n().t("upd_hint"));
 
-        addActionRow(p, act.i18n().t("upd_check"), true, v -> {
-            lastUpdateMsg = act.i18n().t("upd_checking");
-            lastUpdateUrl = "";
-            reloadCurrentPanel();
-            act.checkForUpdate((url, info) -> {
-                if ("err".equals(url)) {
-                    lastUpdateMsg = info;
-                    lastUpdateUrl = "";
-                    updateAvailable = false;
-                } else {
-                    lastUpdateMsg = info;
-                    lastUpdateUrl = url;
-                    updateAvailable = isNewerReleaseInfo(info, act.getRealVersionName());
-                    if (updateAvailable) {
-                        showUpdateModal(info, url);
-                    }
-                }
-                renderMenuList();
+        if (updateDownloading) {
+            android.widget.ProgressBar pb = new android.widget.ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setMax(100);
+            pb.setProgress(updateDownloadPct);
+            pb.setProgressTintList(android.content.res.ColorStateList.valueOf(C_LIME));
+            pb.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2B2E2B));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+            lp.topMargin = dp(6);
+            lp.bottomMargin = dp(10);
+            p.addView(pb, lp);
+        }
+
+        if (!updateDownloading) {
+            addActionRow(p, act.i18n().t("upd_check"), !updateAvailable, v -> {
+                lastUpdateMsg = act.i18n().t("upd_checking");
+                lastUpdateUrl = "";
                 reloadCurrentPanel();
+                act.checkForUpdate((url, info) -> {
+                    if ("err".equals(url)) {
+                        lastUpdateMsg = info;
+                        lastUpdateUrl = "";
+                        updateAvailable = false;
+                    } else {
+                        lastUpdateMsg = info;
+                        lastUpdateUrl = url;
+                        updateAvailable = isNewerReleaseInfo(info, act.getRealVersionName());
+                        if (updateAvailable) {
+                            showUpdateModal(info, url);
+                        }
+                    }
+                    renderMenuList();
+                    reloadCurrentPanel();
+                });
             });
-        });
+
+            String apkUrl = act.getLastUpdateApkUrl();
+            if (apkUrl != null && !apkUrl.isEmpty() && updateAvailable) {
+                addActionRow(p, "DOWNLOAD & INSTALL", true, v -> startInAppUpdateDownload());
+            }
+
+            String dlPath = act.getLastDownloadedApkPath();
+            if (dlPath != null && !dlPath.isEmpty() && new java.io.File(dlPath).isFile()) {
+                addActionRow(p, "INSTALL APK", !updateAvailable, v -> act.installDownloadedUpdate(makeUpdateCb()));
+            }
+        }
 
         if (lastUpdateUrl != null && !lastUpdateUrl.isEmpty()) {
             addActionRow(p, act.i18n().t("upd_open"), false, v -> act.openExternalUrl(lastUpdateUrl));
@@ -636,7 +715,14 @@ public final class ProStreetMenuView extends FrameLayout {
         btns.setPadding(dp(14), dp(8), dp(14), dp(12));
         btns.setBackgroundColor(C_PAPER_DK);
 
-        btns.addView(makeModalBtn(act.i18n().t("upd_open"), true, v -> {
+        String apkUrl = act.getLastUpdateApkUrl();
+        if (apkUrl != null && !apkUrl.isEmpty()) {
+            btns.addView(makeModalBtn("DOWNLOAD & INSTALL", true, v -> {
+                crashModalOverlay.setVisibility(GONE);
+                startInAppUpdateDownload();
+            }));
+        }
+        btns.addView(makeModalBtn(act.i18n().t("upd_open"), apkUrl == null || apkUrl.isEmpty(), v -> {
             act.openExternalUrl(url);
             crashModalOverlay.setVisibility(GONE);
         }));

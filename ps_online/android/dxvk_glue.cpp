@@ -104,6 +104,7 @@ static void pin_current_thread_big(const char *role, int want_prime) {
 }
 
 static std::atomic<int> g_rt_pin_mode{2};      /* 1=Prime cpu7, 2=Big+Prime pool (default) */
+static std::atomic<int> g_fps_limit{0};        /* 0=unlimited in race, else 30/45/60/90/120 */
 
 /* --- Unified ADPF (APerformanceHintManager) + ANativeWindow_setFrameRate via safe dlsym --- */
 namespace {
@@ -162,8 +163,10 @@ static int adpf_is_race_now() {
 }
 
 static float adpf_target_hz(int in_race) {
+    const int lim = g_fps_limit.load(std::memory_order_relaxed);
     if (!in_race) return 60.0f;
-    /* In race, target device/registry refresh clamped to [60, 120] Hz */
+    /* Keep ADPF target floor at 60 Hz so 30/45 FPS caps don't over-underclock on light frames. */
+    if (lim > 0) return (lim < 60) ? 60.0f : float(lim);
     uint32_t hz = 60u;
     if (g_mem && mem_is_committed(0xabb510u)) {
         hz = 120u;
@@ -181,7 +184,7 @@ static void adpf_apply_window_rate_locked(ANativeWindow* win, float hz) {
 static void adpf_sync_session_locked(ANativeWindow* win, int in_race) {
     adpf_ensure_loaded_locked();
     const float hz = adpf_target_hz(in_race);
-    const int64_t t_ns = (hz >= 119.0f) ? 8333333LL : 16666667LL;
+    const int64_t t_ns = (hz > 0.0f) ? int64_t(1000000000.0 / double(hz)) : 16666667LL;
     adpf_apply_window_rate_locked(win, hz);
     if (!g_adpf.mgr) {
         if (!g_adpf.logged) {
@@ -242,22 +245,29 @@ static void adpf_on_present(ANativeWindow* win) {
         }
         g_adpf.prev_pres_ns = now;
     }
-    /* Menu-only 60 FPS cap (prevents 232 FPS burn / early thermal cap before race). Race is uncapped. */
-    if (!in_race) {
-        static uint64_t s_next_menu_ns = 0;
-        const uint64_t period = 16666667ull;
+    /* Menu is capped at 60 FPS (or fps_limit if lower). Race honors fps_limit (0 = unlimited). */
+    const int lim = g_fps_limit.load(std::memory_order_relaxed);
+    const int cap_hz = !in_race ? ((lim > 0 && lim < 60) ? lim : 60) : (lim > 0 ? lim : 0);
+    if (cap_hz > 0) {
+        static uint64_t s_next_cap_ns = 0;
+        static int s_prev_cap_hz = 0;
+        if (s_prev_cap_hz != cap_hz) {
+            s_prev_cap_hz = cap_hz;
+            s_next_cap_ns = 0;
+        }
+        const uint64_t period = 1000000000ull / uint64_t(cap_hz);
         const uint64_t cur = mono_ns();
-        if (s_next_menu_ns == 0 || cur > s_next_menu_ns + period * 2ull) {
-            s_next_menu_ns = cur + period;
+        if (s_next_cap_ns == 0 || cur > s_next_cap_ns + period * 2ull) {
+            s_next_cap_ns = cur + period;
         } else {
-            if (cur < s_next_menu_ns) {
-                uint64_t rem = s_next_menu_ns - cur;
+            if (cur < s_next_cap_ns) {
+                uint64_t rem = s_next_cap_ns - cur;
                 struct timespec req{};
                 req.tv_sec = time_t(rem / 1000000000ull);
                 req.tv_nsec = long(rem % 1000000000ull);
                 nanosleep(&req, nullptr);
             }
-            s_next_menu_ns += period;
+            s_next_cap_ns += period;
         }
     }
 }
@@ -407,6 +417,8 @@ static void load_rt_cfg_once(void) {
             int v = 0;
             if (sscanf(line, "rt_pin=%d", &v) == 1 && (v == 1 || v == 2))
                 g_rt_pin_mode.store(v, std::memory_order_relaxed);
+            else if (sscanf(line, "fps_limit=%d", &v) == 1 && (v == 0 || (v >= 15 && v <= 240)))
+                g_fps_limit.store(v, std::memory_order_relaxed);
             else if (sscanf(line, "rt_backoff=%d", &v) == 1 && (v == 0 || v == 1))
                 g_rt_backoff_en.store(v, std::memory_order_relaxed);
             else if (sscanf(line, "vb_noow=%d", &v) == 1 && (v == 0 || v == 1))
@@ -483,8 +495,9 @@ static void load_rt_cfg_once(void) {
         fclose(fp);
     }
     char msg[896];
-    snprintf(msg, sizeof msg, "rt_cfg: rt_pin=%d rt_backoff=%d vb_noow=%d vb_wrap_disc=%d ast_cache=%d sleep0_us=%d bb_count=%d cube_swap=%d cube_rgba8=%d re_on=%d sh_res=%d sh_lin=%d turnip=%d turbo=%d tbdr_bar=%d rp_prof=%d fg_on=%d fg_merge=%d watch_fec=%d rp_draw_dump=%d rp_draw_ts=%d rp_vpos_dump=%d d3d9_nomut=%d fix_aa_m24=%d force_wmf=%d no_fx_cache=%d fx_saverestore=%d fix_allz_bone=%d tu_debug=%s",
+    snprintf(msg, sizeof msg, "rt_cfg: rt_pin=%d fps_limit=%d rt_backoff=%d vb_noow=%d vb_wrap_disc=%d ast_cache=%d sleep0_us=%d bb_count=%d cube_swap=%d cube_rgba8=%d re_on=%d sh_res=%d sh_lin=%d turnip=%d turbo=%d tbdr_bar=%d rp_prof=%d fg_on=%d fg_merge=%d watch_fec=%d rp_draw_dump=%d rp_draw_ts=%d rp_vpos_dump=%d d3d9_nomut=%d fix_aa_m24=%d force_wmf=%d no_fx_cache=%d fx_saverestore=%d fix_allz_bone=%d tu_debug=%s",
              g_rt_pin_mode.load(std::memory_order_relaxed),
+             g_fps_limit.load(std::memory_order_relaxed),
              g_rt_backoff_en.load(std::memory_order_relaxed),
              g_vb_noow_en.load(std::memory_order_relaxed),
              g_vb_wrap_disc_en.load(std::memory_order_relaxed),
@@ -1119,18 +1132,22 @@ static void load_custom_vulkan_driver(void) {
     const char *drv_name = "libvulkan_freedreno.so";
     char drv_dir[512];
     snprintf(drv_dir, sizeof drv_dir, "%s", libdir);
-    if (g_vk_driver_name[0] && strcmp(g_vk_driver_name, "system") != 0 &&
-        strcmp(g_vk_driver_name, "libvulkan_freedreno.so") != 0) {
-        const char *custom_dir = "/data/data/com.nfsps.online/files/drivers/";
-        char probe[640];
-        snprintf(probe, sizeof probe, "%s%s", custom_dir, g_vk_driver_name);
-        if (access(probe, R_OK) == 0) {
-            snprintf(drv_dir, sizeof drv_dir, "%s", custom_dir);
+    if (g_vk_driver_name[0] && strcmp(g_vk_driver_name, "system") != 0) {
+        if (strcmp(g_vk_driver_name, "libvulkan_freedreno.so") == 0 ||
+            strcmp(g_vk_driver_name, "libvulkan_freedreno_gen8.so") == 0) {
             drv_name = g_vk_driver_name;
         } else {
-            char msg[700];
-            snprintf(msg, sizeof msg, "vulkan_drv: custom driver missing (%s), falling back to bundled Turnip", probe);
-            plat_fatal_log(msg);
+            const char *custom_dir = "/data/data/com.nfsps.online/files/drivers/";
+            char probe[640];
+            snprintf(probe, sizeof probe, "%s%s", custom_dir, g_vk_driver_name);
+            if (access(probe, R_OK) == 0) {
+                snprintf(drv_dir, sizeof drv_dir, "%s", custom_dir);
+                drv_name = g_vk_driver_name;
+            } else {
+                char msg[700];
+                snprintf(msg, sizeof msg, "vulkan_drv: custom driver missing (%s), falling back to bundled Turnip", probe);
+                plat_fatal_log(msg);
+            }
         }
     }
     void *vh = open_fn(RTLD_NOW, 1, tempdir, libdir, drv_dir, drv_name, nullptr, nullptr);
